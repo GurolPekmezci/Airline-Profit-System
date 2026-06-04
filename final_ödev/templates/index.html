@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>✈️ Airline Profit Simulation</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div class="animated-bg"></div>
+    {% if result %}
+        {% if 'Yağmur' in result.weather or 'Yağmur' in result.dep_weather %}
+        <div class="weather-overlay rain-overlay"></div>
+        {% elif 'Kar' in result.weather or 'Kar' in result.dep_weather %}
+        <div class="weather-overlay snow-overlay"></div>
+        {% elif 'Rüzgar' in result.weather or 'Rüzgar' in result.dep_weather %}
+        <div class="weather-overlay wind-overlay"></div>
+        {% elif 'Açık' in result.weather or 'Açık' in result.dep_weather %}
+        <div class="weather-overlay cloud-overlay"></div>
+        {% endif %}
+    {% endif %}
+    <nav class="top-nav">
+        <div class="nav-logo">✈️ Airline Profit System</div>
+        
+        <ul class="nav-links">
+            <li><a href="#" onclick="window.scrollTo(0,0)" style="display: flex; flex-direction: column; align-items: center; gap: 5px; line-height: 1;"><span style="font-size: 1.2rem;">🏠</span><span style="font-size: 0.85rem;">Ana Sayfa</span></a></li>
+            <li><a href="#" onclick="openModal('fleetModal')" style="display: flex; flex-direction: column; align-items: center; gap: 5px; line-height: 1;"><span style="font-size: 1.2rem;">✈️</span><span style="font-size: 0.85rem;">Filo ve Rotalar</span></a></li>
+            <li><a href="#" onclick="openModal('fuelModal')" style="display: flex; flex-direction: column; align-items: center; gap: 5px; line-height: 1;"><span style="font-size: 1.2rem;">⛽</span><span style="font-size: 0.85rem;">Yakıt Ayarlarıı</span></a></li>
+            <li><a href="#" onclick="openModal('logicModal')" style="display: flex; flex-direction: column; align-items: center; gap: 5px; line-height: 1;"><span style="font-size: 1.2rem;">🧮</span><span style="font-size: 0.85rem;">Matematiksel Model</span></a></li>
+            <li><a href="#" onclick="openModal('historyModal')" style="display: flex; flex-direction: column; align-items: center; gap: 5px; line-height: 1;"><span style="font-size: 1.2rem;">📊</span><span style="font-size: 0.85rem;">Geçmiş Raporlar</span></a></li>
+        </ul>
+        <div class="nav-controls">
+            {% if rates %}
+            <div class="live-clock" style="display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; padding: 5px 15px; border-color: rgba(255,255,255,0.1); background: rgba(0,0,0,0.2); line-height: 1;" title="Canl Dviz Kurlar (API)">
+                <span style="color: #60a5fa; font-weight: bold;">$ {{ rates.USD_TRY }}</span>
+                <span style="color: #fcd34d; font-weight: bold;"> {{ rates.EUR_TRY }}</span>
+            </div>
+            {% endif %}
+            <div class="live-clock" style="color: #34d399; font-size: 0.95rem; padding: 6px 12px; border-color: rgba(52, 211, 153, 0.3); background: rgba(52, 211, 153, 0.1);" title="Gncel Yakıt Fiyat"> {{ fuel_price }} /kg</div>
+            <div class="live-clock" style="display: flex; flex-direction: column; gap: 4px; font-size: 0.85rem; align-items: flex-start; line-height: 1;">
+                <span id="liveClockTR" title="Trkiye Saati"> --:--</span>
+                <span id="liveClockDE" title="Almanya Saati"> --:--</span>
+            </div>
+            <button id="themeToggle" class="icon-button" aria-label="Toggle Theme" style="padding: 6px 12px; font-size: 0.9rem; background: transparent; border: 1px solid rgba(255,255,255,0.2); border-radius: 4px; color: inherit; cursor: pointer; margin-left: 10px;"> Tema</button>
+        </div>
+    </nav>
+    
+    <script>
+        setInterval(() => {
+            const now = new Date();
+            const optsTR = { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            const optsDE = { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+            document.getElementById('liveClockTR').innerHTML = " " + now.toLocaleTimeString('tr-TR', optsTR);
+            document.getElementById('liveClockDE').innerHTML = " " + now.toLocaleTimeString('tr-TR', optsDE);
+        }, 1000);
+    </script>
+    
+    <div style="margin-top: 100px;"></div> <!-- Spacer for fixed nav -->
+
+    <div class="container">
+        <!-- Input Form (Sihirbaz) -->
+        <div class="box wizard-box">
+            <form action="http://127.0.0.1:5000/simulate" method="post" id="simForm">
+                
+                <!-- Adm lerleyi Gstergesi -->
+                <div class="wizard-progress" style="display: flex; flex-direction: column; align-items: flex-start; gap: 15px; margin-bottom: 25px;">
+                    <div class="progress-step active" data-step="1">1. Rota</div>
+                    <div class="progress-step" data-step="2">2. Bilet & Filo</div>
+                    <div class="progress-step" data-step="3">3. Strateji</div>
+                </div>
+
+                <!-- ADIM 1 -->
+                <div class="wizard-step active" id="step-1">
+                    <h3 style="margin-bottom: 25px;"> Uçuş Rotasını Belirleyin</h3>
+                    <div class="form-group">
+                        <select name="departure" required>
+                            <option value="" disabled selected>Kalkış Noktasııı Seçin</option>
+                            {% for airport in airports %}
+                            <option value="{{ airport.code }}">{{ airport.city }} ({{ airport.code }})</option>
+                            {% endfor %}
+                        </select>
+                        
+                        <select name="arrival" required>
+                            <option value="" disabled selected>Varış Noktasııı Seçin</option>
+                            {% for airport in airports %}
+                            <option value="{{ airport.code }}">{{ airport.city }} ({{ airport.code }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="wizard-buttons">
+                        <button type="button" class="wizard-btn next-btn" onclick="nextStep(2)">İleri </button>
+                    </div>
+                </div>
+
+                <!-- ADIM 2 -->
+                <div class="wizard-step" id="step-2" style="display: none;">
+                    <h3 style="margin-bottom: 25px;"> Uçak Modeli (Filo)</h3>
+                    <div class="form-group">
+                        <select name="aircraft" required>
+                            <option value="auto" selected>✈️ En Kârlı Uçağı Otomatik Bul</option>
+                            {% for ac in aircrafts %}
+                            <option value="{{ ac.name }}">{{ ac.name }} (Kapasite: {{ ac.capacity }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    
+                    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 1.1rem; color: #94a3b8;"> Hedef Doluluk Oran (%)</h3>
+                    <div class="form-group" style="display: flex; align-items: center; gap: 15px;">
+                        <input type="range" name="load_factor" min="10" max="100" step="5" value="85" style="flex: 1;" oninput="document.getElementById('lf-val').innerText = this.value + '%'">
+                        <span id="lf-val" style="font-weight: bold; font-size: 1.2rem; min-width: 50px;">85%</span>
+                    </div>
+
+                    <h3 style="margin-top: 25px; margin-bottom: 15px; font-size: 1.1rem; color: #94a3b8;"> Bilet Fiyatlandırma Sezonu</h3>
+                    <div class="form-group">
+                        <select name="season" required>
+                            <option value="summer" selected>☀️ Yaz / Yüksek Sezon (Pahalı Bilet)</option>
+                            <option value="winter">❄️ Kış / Düşük Sezon (İndirimli Bilet)</option>
+                        </select>
+                    </div>
+
+                    <div class="wizard-buttons split" style="display: flex; gap: 25px; width: 100%; margin-top: 35px;">
+                        <button type="button" class="wizard-btn prev-btn" style="flex: 1;" onclick="prevStep(1)"> Geri</button>
+                        <button type="button" class="wizard-btn next-btn" style="flex: 1;" onclick="nextStep(3)">İleri </button>
+                    </div>
+                </div>
+
+                <!-- ADIM 3 -->
+                <div class="wizard-step" id="step-3" style="display: none;">
+                    <h3 style="margin-bottom: 25px;"> Strateji ve Opsiyonlar</h3>
+                    
+                    <div class="toggle-container" style="margin-top: 15px; background: rgba(239, 68, 68, 0.1); padding: 10px; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.3);">
+                        <label class="switch">
+                            <input type="checkbox" name="overbooking" value="yes">
+                            <span class="slider round" style="background-color: #ef4444;"></span>
+                        </label>
+                        <span class="toggle-label" style="color: var(--text-main);"> Risk Al: Overbooking A (%10 Fazla Bilet)</span>
+                    </div>
+                    
+                    <div class="toggle-container">
+                        <label class="switch">
+                            <input type="checkbox" name="show_map" id="showMapToggle" value="yes" checked>
+                            <span class="slider round"></span>
+                        </label>
+                        <span class="toggle-label">Uçuş Haritasn Gster</span>
+                    </div>
+                    
+                    <div class="wizard-buttons split" style="display: flex; gap: 25px; width: 100%; margin-top: 40px;">
+                        <button type="button" class="wizard-btn prev-btn" style="flex: 1; padding: 15px;" onclick="prevStep(2)"> Geri</button>
+                        <button type="submit" class="submit-btn" style="flex: 1; margin: 0; padding: 15px;"> Simlasyonu Balat</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+        
+        <script>
+            function nextStep(step) {
+                document.querySelectorAll('.wizard-step').forEach(el => el.style.display = 'none');
+                document.getElementById('step-' + step).style.display = 'block';
+                updateProgress(step);
+            }
+            function prevStep(step) {
+                document.querySelectorAll('.wizard-step').forEach(el => el.style.display = 'none');
+                document.getElementById('step-' + step).style.display = 'block';
+                updateProgress(step);
+            }
+            function updateProgress(step) {
+                document.querySelectorAll('.progress-step').forEach(el => {
+                    if(el.dataset.step <= step) {
+                        el.classList.add('active');
+                    } else {
+                        el.classList.remove('active');
+                    }
+                });
+            }
+        </script>
+
+        {% if result %}
+        <!-- Results Summary (Boarding Pass) -->
+        <div class="box delay-1 results boarding-pass" style="padding: 0; position: relative; overflow: hidden;">
+            
+            {% if result.weather == 'Gneli' %}
+            <!-- Arka Plan Gne Efekti -->
+            <div style="position: absolute; top: -50px; left: 50%; transform: translateX(-50%); width: 300px; height: 300px; background: radial-gradient(circle, rgba(253, 224, 71, 0.6) 0%, rgba(250, 204, 21, 0.3) 40%, transparent 70%); border-radius: 50%; pointer-events: none;  filter: blur(25px); animation: pulse-sun 4s infinite alternate; z-index: 0;"></div>
+            {% endif %}
+
+            <div class="bp-notch-top"></div>
+            <div class="bp-notch-bottom"></div>
+            
+            <div class="bp-left" style="position: relative; z-index: 1;">
+                <h2 style="margin-bottom: 25px; font-size: 2rem;"> Uçuş & Finansal zet</h2>
+                
+                <div class="result-item" style="font-size: 1.2rem;">
+                    <span class="result-label" style="font-size: 1.1rem;">Rota</span>
+                    <span class="result-value" style="font-size: 1.5rem; font-weight: 800;">{{ result.route }}</span>
+                </div>
+                <div class="result-item" style="font-size: 1.2rem;">
+                    <span class="result-label" style="font-size: 1.1rem;">Tahmini Uçuş Sresi</span>
+                    <span class="result-value" style="font-size: 1.3rem;">{{ result.duration }}</span>
+                </div>
+                <div class="result-item" style="font-size: 1.2rem;">
+                    <span class="result-label" style="font-size: 1.1rem;">nerilen Uçak</span>
+                    <span class="result-value" style="font-size: 1.3rem;">{{ result.aircraft }}</span>
+                </div>
+                <div class="result-item" style="font-size: 1.2rem;">
+                    <span class="result-label" style="font-size: 1.1rem;">Kalkış Noktasııı Anlık Hava</span>
+                    <span class="result-value" style="font-size: 1.2rem;">{{ result.dep_weather }}</span>
+                </div>
+                <div class="result-item" style="font-size: 1.2rem;">
+                    <span class="result-label" style="font-size: 1.1rem;">Varış Noktasııı Anlık Hava</span>
+                    <span class="result-value" style="font-size: 1.2rem;">{{ result.weather }}</span>
+                </div>
+                <div class="result-item" style="flex-direction: column; align-items: flex-start; gap: 10px; font-size: 1.2rem;">
+                    <span class="result-label" style="font-weight: 600; color: var(--text-main); margin-bottom: 5px; font-size: 1.1rem;">Snf Bazl Bilet Fiyatlar:</span>
+                    <div style="display: flex; justify-content: space-between; width: 100%; font-size: 1.1rem;">
+                        <span style="color: var(--text-muted);"> Ekonomi Snf:</span>
+                        <span style="font-weight: bold;">{{ result.economy_price }} </span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; width: 100%; font-size: 1.1rem;">
+                        <span style="color: var(--text-muted);"> Premium Snf:</span>
+                        <span style="font-weight: bold;">{{ result.premium_price }} </span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; width: 100%; font-size: 1.1rem;">
+                        <span style="color: var(--text-muted);"> VIP / Business:</span>
+                        <span style="font-weight: bold;">{{ result.vip_price }} </span>
+                    </div>
+                </div>
+                
+                <div class="result-item" style="font-size: 1.2rem; margin-top: 15px;">
+                    <span class="result-label" style="font-size: 1.1rem;">Kargo Geliri</span>
+                    <span class="result-value" style="font-size: 1.2rem;">{{ result.cargo_revenue }} </span>
+                </div>
+                <div class="result-item" style="font-size: 1.2rem; flex-direction: column; align-items: flex-start; gap: 5px;">
+                    <div style="display: flex; justify-content: space-between; width: 100%;">
+                        <span class="result-label" style="font-size: 1.1rem;">Ekstra Gelirler (Bagaj/kram vb.)</span>
+                        <span class="result-value" style="font-size: 1.2rem; font-weight: bold;">{{ result.ancillary_revenue }} </span>
+                    </div>
+                    <span style="font-size: 0.9rem; color: var(--text-muted);">Açıklama: {{ result.pax }} Yolcu x Kii Ba {{ result.ancillary_rate }} </span>
+                </div>
+                
+                {% if request.form.get('overbooking') == 'yes' %}
+                <div class="result-item" style="background: rgba(239, 68, 68, 0.1); border-radius: 8px; padding: 15px; margin-top: 15px; font-size: 1.2rem;">
+                    <span class="result-label" style="color: var(--danger); font-size: 1.2rem; font-weight: bold;"> Overbooking Durumu</span>
+                    <div style="display: flex; justify-content: space-between; width: 100%; margin-top: 10px;">
+                        <span>Satlan Bilet:</span>
+                        <span style="font-weight: bold;">{{ result.tickets_sold }} Adet</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; width: 100%; margin-top: 8px;">
+                        <span>Kapda Kalan Yolcu:</span>
+                        <span style="font-weight: bold; color: {% if result.denied_boarding > 0 %}var(--danger){% else %}var(--success){% endif %};">{{ result.denied_boarding }} Kii</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; width: 100%; margin-top: 8px;">
+                        <span>EU261 Cezas:</span>
+                        <span style="color: var(--danger); font-weight: 900;">{{ result.compensation_cost }} </span>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <div class="bp-right">
+                <span class="result-label" style="text-transform: uppercase; letter-spacing: 2px; font-size: 1rem; margin-bottom: 8px;">Net Kr</span>
+                <span class="result-value profit-highlight" id="count-profit" data-value="{{ result.profit }}" style="font-size: 2.8rem; margin-bottom: 5px; font-weight: 900;">0 </span>
+                <div style="font-size: 1.1rem; color: #94a3b8; font-weight: bold; margin-bottom: 25px; display: flex; gap: 15px; justify-content: center;">
+                    <span style="color: #60a5fa;" title="Canl Kura Gre"> $ {{ "{:,}".format(result.profit_usd) }}</span>
+                    <span style="color: #fcd34d;" title="Canl Kura Gre">  {{ "{:,}".format(result.profit_eur) }}</span>
+                </div>
+        
+                <span class="result-label" style="text-transform: uppercase; letter-spacing: 1px; font-size: 0.9rem; margin-bottom: 5px;">Maliyet: <span id="count-cost" data-value="{{ result.cost }}" style="font-weight: bold;">0 </span></span>
+                <span class="result-label" style="text-transform: uppercase; letter-spacing: 1px; font-size: 0.9rem;">Gelir: <span id="count-rev" data-value="{{ result.revenue }}" style="font-weight: bold;">0 </span></span>
+                
+                <button onclick="window.print()" class="print-btn" style="margin-top: 15px; background: linear-gradient(135deg, #10b981, #059669); padding: 10px;">Yazdr</button>
+            </div>
+        </div>
+        
+        <!-- Etkileimli Koltuk Haritas -->
+        <div class="box delay-2" style="width: 100%; margin-top: 20px;">
+            <h2 style="margin-bottom: 15px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                <span> Etkileimli Koltuk Haritas</span>
+                <span style="font-size: 1rem; font-weight: normal; color: var(--text-muted);">
+                    <span style="color: #22c55e;"></span> Dolu: {{ result.pax }} 
+                    <span style="color: #475569; margin-left: 10px;"></span> Bo: {{ result.capacity - result.pax }}
+                    {% if result.denied_boarding > 0 %}<span style="color: #ef4444; margin-left: 10px;"></span> Kapda Kalan: {{ result.denied_boarding }}{% endif %}
+                </span>
+            </h2>
+            
+            <div id="seatMapContainer" style="background: rgba(0,0,0,0.2); padding: 30px; border-radius: 12px; overflow-x: auto; text-align: center;">
+                <!-- Uçak Burnu (Kokpit) -->
+                <div style="width: 0; height: 0; border-left: 60px solid transparent; border-right: 60px solid transparent; border-bottom: 100px solid rgba(255,255,255,0.05); margin: 0 auto 20px auto; position: relative;">
+                    <div style="position: absolute; top: 70px; left: -25px; width: 50px; text-align: center; color: rgba(255,255,255,0.2); font-size: 0.8rem; font-weight: bold;">KOKPT</div>
+                </div>
+                
+                <div id="seatGridContainer" style="background: rgba(255,255,255,0.02); padding: 20px 40px; border-radius: 40px; border: 2px solid rgba(255,255,255,0.05); box-shadow: inset 0 0 20px rgba(0,0,0,0.5); display: flex; flex-direction: column;">
+                    <!-- JS ile doldurulacak -->
+                </div>
+                
+                {% if result.denied_boarding > 0 %}
+                <div style="margin-top: 30px; padding: 20px; background: rgba(239, 68, 68, 0.1); border-radius: 12px; border: 1px dashed rgba(239, 68, 68, 0.3);">
+                    <h4 style="color: #ef4444; margin-bottom: 10px;"> Bekleme Salonu (Overbooking Madurlar)</h4>
+                    <div id="overbookedGrid" style="display: flex; flex-wrap: wrap; gap: 5px; justify-content: center;"></div>
+                </div>
+                {% endif %}
+            </div>
+            
+            <script>
+                document.addEventListener('DOMContentLoaded', () => {
+                    const capacity = {{ result.capacity }};
+                    const pax = {{ result.pax }};
+                    const denied = {{ result.denied_boarding }};
+                    
+                    // Gerek Uçak Kapasite Dalm (Backend'den)
+                    const vipCapacity = {{ result.vip_capacity|default(0) }};
+                    const premiumCapacity = {{ result.premium_capacity|default(0) }};
+                    const economyCapacity = {{ result.economy_capacity|default(0) }};
+                    
+                    // Gerek Yolcu Dalm
+                    const vipPax = {{ result.vip_pax|default(0) }};
+                    const premiumPax = {{ result.premium_pax|default(0) }};
+                    const economyPax = {{ result.economy_pax|default(0) }};
+                    
+                    const prices = {
+                        'VIP': {{ result.vip_price|default(0) }},
+                        'PREMIUM': {{ result.premium_price|default(0) }},
+                        'EKONOM': {{ result.economy_price|default(0) }}
+                    };
+
+                    function generateSection(cap, occ, type) {
+                        if (cap === 0) return ''; // Eer bu snf uakta yoksa (rn: ATR-72) hibir ey izme
+                        
+                        let cols = (capacity >= 300) ? 8 : (capacity <= 100) ? 4 : 6;
+                        // VIP daha geni koltuklara sahip olduu iin stun says daha az
+                        if(type === 'VIP') cols = Math.max(2, cols - 2); 
+                        
+                        let html = `<div style="margin-bottom: 15px; padding-bottom: 15px; border-bottom: 1px dashed rgba(255,255,255,0.05);">
+                                        <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 2px; display:flex; justify-content: space-between;">
+                                            <span>${type} Snf <span style="font-size: 0.75rem; color: rgba(255,255,255,0.3);">(${occ}/${cap})</span></span>
+                                            <span style="color: #22c55e; font-weight: bold;">${prices[type].toLocaleString('tr-TR')} </span>
+                                        </div>
+                                        <div style="display: inline-grid; gap: 8px; justify-content: center; grid-template-columns: `;
+                                        
+                        let templateCols = '';
+                        for(let i=0; i<cols; i++) {
+                            templateCols += 'auto ';
+                            if (i === Math.floor(cols/2) - 1) templateCols += '25px '; // Orta koridor
+                        }
+                        html += templateCols + `;">`;
+                        
+                        for(let i=0; i<cap; i++) {
+                            const isOccupied = i < occ;
+                            let seatColor, seatGlow, w, h;
+                            
+                            if(type === 'VIP') {
+                                seatColor = isOccupied ? '#fbbf24' : '#451a03'; // Altn (Dolu) / Koyu Kahve (Bo)
+                                seatGlow = isOccupied ? 'box-shadow: 0 0 12px rgba(251, 191, 36, 0.6);' : '';
+                                w = '24px'; h = '28px';
+                            } else if(type === 'PREMIUM') {
+                                seatColor = isOccupied ? '#c084fc' : '#3b0764'; // Mor (Dolu) / Koyu Mor (Bo)
+                                seatGlow = isOccupied ? 'box-shadow: 0 0 8px rgba(192, 132, 252, 0.5);' : '';
+                                w = '18px'; h = '24px';
+                            } else {
+                                seatColor = isOccupied ? '#22c55e' : '#475569'; // Yeil (Dolu) / Gri (Bo)
+                                seatGlow = isOccupied ? 'box-shadow: 0 0 5px rgba(34, 197, 94, 0.4);' : '';
+                                w = '16px'; h = '20px';
+                            }
+                            
+                            const priceStr = prices[type].toLocaleString('tr-TR');
+                            const seatIcon = `<div style="width: ${w}; height: ${h}; background: ${seatColor}; border-radius: 4px 4px 2px 2px; position: relative; ${seatGlow} cursor: help;" title="${type} Snf Koltuk | ${isOccupied ? 'Dolu' : 'Bo'} | Bilet Fiyat: ${priceStr} "></div>`;
+                            html += seatIcon;
+                            
+                            if ((i + 1) % Math.floor(cols / 2) === 0 && (i + 1) % cols !== 0) {
+                                html += `<div style="width: 25px;"></div>`; 
+                            }
+                        }
+                        html += `</div></div>`;
+                        return html;
+                    }
+
+                    const container = document.getElementById('seatGridContainer');
+                    container.innerHTML = generateSection(vipCapacity, vipPax, 'VIP') + 
+                                          generateSection(premiumCapacity, premiumPax, 'PREMIUM') + 
+                                          generateSection(economyCapacity, economyPax, 'EKONOM');
+                    
+                    if(denied > 0) {
+                        const obGrid = document.getElementById('overbookedGrid');
+                        let obHTML = '';
+                        for(let i=0; i<denied; i++) {
+                            obHTML += `<div style="font-size: 1.5rem; animation: pulse-red 2s infinite;" title="Bileti iptal edilen yolcu"></div>`;
+                        }
+                        obGrid.innerHTML = obHTML;
+                    }
+                });
+            </script>
+        </div>
+                
+        <!-- Grafikler (Chart.js) -->
+        <div class="box delay-2" style="width: 100%; display: flex; gap: 20px; flex-wrap: wrap;">
+            <div style="flex: 1; min-width: 300px; background: rgba(0,0,0,0.1); padding: 20px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05);">
+                <h3 style="text-align: center; margin-bottom: 15px; font-size: 1.2rem;"> Maliyet Dalm</h3>
+                <canvas id="costChart"></canvas>
+            </div>
+            <div style="flex: 1; min-width: 300px; background: rgba(0,0,0,0.1); padding: 20px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.05);">
+                <h3 style="text-align: center; margin-bottom: 15px; font-size: 1.2rem;"> Gelir Dalm</h3>
+                <canvas id="revChart"></canvas>
+            </div>
+        </div>
+        
+        <script>
+            // Chart.js Kodlar
+            const costCtx = document.getElementById('costChart').getContext('2d');
+            new Chart(costCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Operasyonel Maliyet', 'Yakıt Maliyeti', 'Havaliman Vergisi', 'Tazminat (EU261)', 'Genel Giderler'],
+                    datasets: [{
+                        data: [{{ result.operational_cost }}, {{ result.fuel_cost }}, {{ result.airport_tax }}, {{ result.compensation_cost }}, {{ result.overhead_cost|default(0) }}],
+                        backgroundColor: ['#60a5fa', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6'],
+                        borderWidth: 0
+                    }]
+                },
+                options: { plugins: { legend: { labels: { color: '#fff' } } } }
+            });
+
+            const revCtx = document.getElementById('revChart').getContext('2d');
+            new Chart(revCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Bilet Geliri', 'Kargo Geliri', 'Ekstra Gelirler'],
+                    datasets: [{
+                        data: [{{ result.revenue - result.cargo_revenue - result.ancillary_revenue }}, {{ result.cargo_revenue }}, {{ result.ancillary_revenue }}],
+                        backgroundColor: ['#10b981', '#3b82f6', '#f43f5e'],
+                        borderWidth: 0
+                    }]
+                },
+                options: { plugins: { legend: { labels: { color: '#fff' } } } }
+            });
+        </script>
+
+        {% if request.form.get('show_map') == 'yes' %}
+        <!-- Map Container -->
+        <div class="box delay-2 map-box" style="width: 100%;">
+            <h2>Uçuş Rotas</h2>
+            <div id="map" style="height: 350px; border-radius: 12px; margin-top: 15px;"></div>
+        </div>
+        {% endif %}
+
+        <!-- Charts -->
+        <div class="box delay-2 charts-container">
+            <h2>Finansal Analiz</h2>
+            <div class="chart-container">
+                <canvas id="chart"></canvas>
+            </div>
+            
+            <h2 style="margin-top: 30px;">Tm Uçaklarn Kr Kyaslamas</h2>
+            <div class="chart-container">
+                <canvas id="comp-chart"></canvas>
+            </div>
+        </div>
+
+        <script>
+            // CountUp Animation Function
+            function animateValue(id, start, end, duration) {
+                const obj = document.getElementById(id);
+                let startTimestamp = null;
+                const step = (timestamp) => {
+                    if (!startTimestamp) startTimestamp = timestamp;
+                    const progress = Math.min((timestamp - startTimestamp) / duration, 1);
+                    // easeOutQuart
+                    const easeProgress = 1 - Math.pow(1 - progress, 4);
+                    const currentVal = Math.floor(easeProgress * (end - start) + start);
+                    obj.innerHTML = new Intl.NumberFormat('tr-TR').format(currentVal) + " ";
+                    if (progress < 1) {
+                        window.requestAnimationFrame(step);
+                    } else {
+                        obj.innerHTML = new Intl.NumberFormat('tr-TR').format(end) + " ";
+                    }
+                };
+                window.requestAnimationFrame(step);
+            }
+
+            const revenue = Number("{{ result.revenue }}");
+            const cost = Number("{{ result.cost }}");
+            const profit = Number("{{ result.profit }}");
+
+            // Start animations
+            animateValue("count-rev", 0, revenue, 1500);
+            animateValue("count-cost", 0, cost, 1500);
+            animateValue("count-profit", 0, profit, 1500);
+
+            const ctx = document.getElementById('chart').getContext('2d');
+            
+            // Create gradient for bars
+            const revGradient = ctx.createLinearGradient(0, 0, 0, 400);
+            revGradient.addColorStop(0, '#22c55e');
+            revGradient.addColorStop(1, '#16a34a');
+            
+            const costGradient = ctx.createLinearGradient(0, 0, 0, 400);
+            costGradient.addColorStop(0, '#ef4444');
+            costGradient.addColorStop(1, '#dc2626');
+            
+            const profitGradient = ctx.createLinearGradient(0, 0, 0, 400);
+            profitGradient.addColorStop(0, '#3b82f6');
+            profitGradient.addColorStop(1, '#2563eb');
+
+            // Set default chart font
+            Chart.defaults.font.family = "'Outfit', sans-serif";
+            Chart.defaults.color = "#cbd5e1";
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: ["Gelir", "Maliyet", "Kr"],
+                    datasets: [{
+                        label: "Tutar ()",
+                        data: [revenue, cost, profit],
+                        backgroundColor: [revGradient, costGradient, profitGradient],
+                        borderRadius: 8,
+                        borderWidth: 0,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            backgroundColor: 'rgba(15, 23, 42, 0.9)',
+                            titleFont: { size: 14, family: "'Outfit', sans-serif" },
+                            bodyFont: { size: 14, family: "'Outfit', sans-serif" },
+                            padding: 12,
+                            cornerRadius: 8,
+                            displayColors: false,
+                            callbacks: {
+                                label: function(context) {
+                                    return new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(context.raw);
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: {
+                                color: 'rgba(255, 255, 255, 0.05)',
+                                drawBorder: false
+                            },
+                            ticks: {
+                                callback: function(value) {
+                                    return value / 1000 + 'k ';
+                                }
+                            }
+                        },
+                        x: {
+                            grid: {
+                                display: false,
+                                drawBorder: false
+                            }
+                        }
+                    },
+                    animation: {
+                        duration: 1500,
+                        easing: 'easeOutQuart'
+                    }
+                }
+            });
+
+            // Comparison Chart
+            const compCtx = document.getElementById('comp-chart').getContext('2d');
+            const comparisons = {{ result.comparisons | tojson }};
+            
+            const compLabels = comparisons.map(c => c.name.split(' ')[0] + ' ' + c.name.split(' ')[1]);
+            const compData = comparisons.map(c => c.profit);
+            
+            new Chart(compCtx, {
+                type: 'bar',
+                data: {
+                    labels: compLabels,
+                    datasets: [{
+                        label: "Kr ()",
+                        data: compData,
+                        backgroundColor: compData.map(v => v > 0 ? profitGradient : costGradient),
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false }
+                    },
+                    scales: {
+                        y: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' }
+                        }
+                    }
+                }
+            });
+
+            // Map Logic
+            {% if request.form.get('show_map') == 'yes' %}
+            const airports = {{ airports | tojson }};
+            const depCode = "{{ result.departure_code }}";
+            const arrCode = "{{ result.arrival_code }}";
+            
+            const depAirport = airports.find(a => a.code === depCode);
+            const arrAirport = airports.find(a => a.code === arrCode);
+
+            if (depAirport && arrAirport && depAirport.lat && arrAirport.lat) {
+                const map = L.map('map').fitBounds([
+                    [depAirport.lat, depAirport.lon],
+                    [arrAirport.lat, arrAirport.lon]
+                ], { padding: [30, 30] });
+
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                    attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+                }).addTo(map);
+
+                const latlngs = [
+                    [depAirport.lat, depAirport.lon],
+                    [arrAirport.lat, arrAirport.lon]
+                ];
+
+                L.polyline(latlngs, {color: '#3b82f6', weight: 3, dashArray: '5, 10'}).addTo(map);
+                
+                // Add markers
+                L.circleMarker(latlngs[0], {radius: 6, color: '#22c55e', fillOpacity: 1}).addTo(map).bindPopup(depAirport.city);
+                L.circleMarker(latlngs[1], {radius: 6, color: '#ef4444', fillOpacity: 1}).addTo(map).bindPopup(arrAirport.city);
+            }
+            {% endif %}
+
+        </script>
+        {% endif %}
+
+        <script>
+            // Theme Toggle Logic
+            const themeBtn = document.getElementById('themeToggle');
+            themeBtn.addEventListener('click', () => {
+                const currentTheme = document.documentElement.getAttribute('data-theme');
+                if (currentTheme === 'light') {
+                    document.documentElement.removeAttribute('data-theme');
+                    themeBtn.innerHTML = ' Tema Deitir';
+                } else {
+                    document.documentElement.setAttribute('data-theme', 'light');
+                    themeBtn.innerHTML = ' Tema Deitir';
+                }
+            });
+        </script>
+
+    </div>
+
+    <!-- Modals -->
+    <div id="fleetModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('fleetModal')">&times;</span>
+            <h2> Filo ve Rotalar</h2>
+            <div style="max-height: 400px; overflow-y: auto; margin-top: 20px;">
+                <h3 style="margin-bottom: 10px;">Mevcut Uçaklar</h3>
+                <table class="data-table">
+                    <tr><th>Uçak Modeli</th><th>Kapasite</th><th>Hz (km/h)</th></tr>
+                    {% for ac in aircrafts %}
+                    <tr><td>{{ ac.name }}</td><td>{{ ac.capacity }}</td><td>{{ ac.speed_kmh }}</td></tr>
+                    {% endfor %}
+                </table>
+                <h3 style="margin-top: 20px; margin-bottom: 10px;">Kaytl Rotalar</h3>
+                <table class="data-table">
+                    <tr><th>Kalk</th><th>Var</th><th>Mesafe (km)</th><th>Ort. Bilet ()</th></tr>
+                    {% for r in routes %}
+                    <tr>
+                        <td>
+                            {% for a in airports %}{% if a.code == r.from %}{{ a.city }} ({{ a.code }}){% endif %}{% endfor %}
+                        </td>
+                        <td>
+                            {% for a in airports %}{% if a.code == r.to %}{{ a.city }} ({{ a.code }}){% endif %}{% endfor %}
+                        </td>
+                        <td>{{ r.distance_km }}</td>
+                        <td>{{ r.avg_ticket_price }}</td>
+                    </tr>
+                    {% endfor %}
+                </table>
+            </div>
+        </div>
+    </div>
+    
+
+    <div id="fuelModal" class="modal">
+        <div class="modal-content" style="max-width: 800px;">
+            <span class="close-btn" onclick="closeModal('fuelModal')">&times;</span>
+            <h2> Canl Yakıt Ayarlarıı ve Piyasa Grafii</h2>
+            <p style="margin: 10px 0; color: var(--text-muted); font-size: 0.9rem;">Havacln en byk gideri jet yaktdr. Aadaki canl grafik kresel petrol/yakt fiyatlarn (Brent) anlk olarak gstermektedir. Piyasa trendine gre kendi simlasyonunuzdaki yakt fiyatn belirleyebilirsiniz.</p>
+            
+            <!-- TradingView Widget BEGIN -->
+            <div class="tradingview-widget-container" style="margin-bottom: 20px; border-radius: 8px; overflow: hidden;">
+              <div id="tradingview_oil"></div>
+              <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+              <script type="text/javascript">
+              new TradingView.widget({
+                  "width": "100%",
+                  "height": 300,
+                  "symbol": "TVC:UKOIL",
+                  "interval": "D",
+                  "timezone": "Europe/Istanbul",
+                  "theme": "dark",
+                  "style": "3",
+                  "locale": "tr",
+                  "enable_publishing": false,
+                  "hide_top_toolbar": true,
+                  "hide_legend": true,
+                  "save_image": false,
+                  "container_id": "tradingview_oil"
+              });
+              </script>
+            </div>
+            <!-- TradingView Widget END -->
+
+            <form action="http://127.0.0.1:5000/update_fuel" method="post" style="display: flex; flex-direction: column; gap: 15px;">
+                <div class="form-group">
+                    <label>Piyasadaki Brent Petrol Varil Fiyat ($ USD)</label>
+                    <input type="number" step="0.1" name="brent_price" value="{{ (fuel_price / 0.4) | round(1) }}" required style="font-size: 1.5rem; font-weight: bold; padding: 15px;">
+                </div>
+                <p style="color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;">(Not: Sistem, grafikten bakp girdiiniz Varil/USD fiyatn otomatik olarak Kilogram/TL cinsine evirerek uaklarn operasyonel maliyetine yanstacaktr.)</p>
+                <div style="display: flex; gap: 15px; margin-top: 10px;">
+                    <button type="submit" class="submit-btn" style="flex: 1; font-weight: normal;"> Manuel Kaydet</button>
+                    <a href="http://127.0.0.1:5000/fetch_live_fuel" class="live-fetch-btn">
+                        <span class="pulse-dot"></span>
+                         Canl Piyasadan ek (Yahoo)
+                    </a>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="logicModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('logicModal')">&times;</span>
+            <h2> Matematiksel Model</h2>
+            <div style="margin-top: 20px; font-size: 1.1rem; line-height: 1.6;">
+                <p><strong>1. Uçuş Mesafesi:</strong> Havaliman koordinatlar (Lat/Lon) zerinden <i>Haversine</i> forml kullanlarak Dnya'nn kresellii hesaba katlp hesaplanr.</p>
+                <hr style="margin: 10px 0; border-color: rgba(255,255,255,0.1);">
+                <p><strong>2. Yakıt Tketimi:</strong> (Mesafe x Uçak Yakıt Tketimi) forml ile kilogram cinsinden hesaplanr ve anlk yakt fiyat ile arplr.</p>
+                <hr style="margin: 10px 0; border-color: rgba(255,255,255,0.1);">
+                <p><strong>3. Havaliman ni Vergisi:</strong> Uan Maksimum Kalk Arl (MTOW) x Var havalimannn ton bana belirlediji ini creti (Landing Fee) kullanlarak hesaplanr.</p>
+                <hr style="margin: 10px 0; border-color: rgba(255,255,255,0.1);">
+                <p><strong>4. EU261 Overbooking Cezas:</strong> ifte rezervasyon sebebiyle kapda kalan (Denied Boarding) her yolcu iin havayolu irketi kii ba 12.000  (Ortalama 400) tazminat der.</p>
+            </div>
+        </div>
+    </div>
+
+    <div id="historyModal" class="modal">
+        <div class="modal-content">
+            <span class="close-btn" onclick="closeModal('historyModal')">&times;</span>
+            <h2> Geçmiş Raporlar</h2>
+            <p id="noHistoryMsg" style="margin-top: 20px;">Henz kaydedilmi bir simlasyon bulunmuyor.</p>
+            <div id="historyList" style="margin-top: 10px; display: flex; flex-direction: column; gap: 15px;">
+            </div>
+            <button onclick="clearHistory()" class="wizard-btn prev-btn" style="margin-top: 20px; width: 100%;"> Gemii Temizle</button>
+        </div>
+    </div>
+
+    <script>
+        // Modal Logic
+        function openModal(id) {
+            document.getElementById(id).style.display = 'flex';
+        }
+        function closeModal(id) {
+            document.getElementById(id).style.display = 'none';
+        }
+        window.onclick = function(event) {
+            if (event.target.classList.contains('modal')) {
+                event.target.style.display = 'none';
+            }
+        }
+
+        // Local Storage History Logic
+        function loadHistory() {
+            const history = JSON.parse(localStorage.getItem('simHistory') || '[]');
+            const list = document.getElementById('historyList');
+            const msg = document.getElementById('noHistoryMsg');
+            
+            if (history.length > 0) {
+                msg.style.display = 'none';
+                list.innerHTML = '';
+                history.reverse().forEach(item => {
+                    const div = document.createElement('div');
+                    div.style.padding = '15px';
+                    div.style.background = 'rgba(0,0,0,0.2)';
+                    div.style.border = '1px solid rgba(255,255,255,0.1)';
+                    div.style.borderRadius = '8px';
+                    div.innerHTML = `
+                        <div style="display: flex; justify-content: space-between; font-weight: bold; margin-bottom: 5px;">
+                            <span>${item.route}</span>
+                            <span style="color: ${item.profit > 0 ? 'var(--success)' : 'var(--danger)'}">${item.profit.toLocaleString('tr-TR')} </span>
+                        </div>
+                        <div style="font-size: 0.9rem; color: var(--text-muted);">Uçak: ${item.aircraft} | Yolcu: ${item.pax}</div>
+                    `;
+                    list.appendChild(div);
+                });
+            } else {
+                if (msg) msg.style.display = 'block';
+                list.innerHTML = '';
+            }
+        }
+
+        function clearHistory() {
+            localStorage.removeItem('simHistory');
+            loadHistory();
+        }
+
+        // Run when page loads
+        document.addEventListener('DOMContentLoaded', () => {
+            loadHistory();
+            
+            // Check if there is a result to save
+            {% if result %}
+            const newRecord = {
+                route: "{{ result.route }}",
+                profit: {{ result.profit }},
+                aircraft: "{{ result.aircraft }}",
+                pax: {{ result.pax }}
+            };
+            let history = JSON.parse(localStorage.getItem('simHistory') || '[]');
+            history.push(newRecord);
+            if (history.length > 5) history.shift(); // Keep last 5
+            localStorage.setItem('simHistory', JSON.stringify(history));
+            loadHistory(); // Reload UI
+            {% endif %}
+        });
+    </script>
+
+
+</body>
+
+</html>

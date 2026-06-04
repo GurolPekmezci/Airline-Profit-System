@@ -1,0 +1,10 @@
+name,capacity,vip_capacity,premium_capacity,economy_capacity,cost_per_flight,fuel_kg_per_km,speed_kmh,cargo_capacity_tons,mtow_tons
+Boeing 737-800 (SunExpress),189,0,18,171,120000,3.27,840,5.0,79
+Boeing 737 MAX 8 (SunExpress),189,8,18,163,140000,2.73,839,5.0,82
+Airbus A320 (Kiralık),180,8,18,154,135000,2.91,828,3.0,73
+Airbus A330-300 (Geniş Gövde),300,30,40,230,250000,6.36,870,25.0,242
+Boeing 777-300ER (Ultra Geniş),396,40,60,296,320000,9.09,890,35.0,351
+Embraer E195-E2 (Bölgesel),132,8,12,112,90000,2.18,870,1.0,62
+ATR 72-600 (Kısa Mesafe),72,0,0,72,45000,1.27,510,0.5,23
+Airbus A321neo (Pegasus),239,0,0,239,145000,3.09,830,4.0,89
+Boeing 737-800 (AJet),189,0,0,189,120000,3.27,840,5.0,79
